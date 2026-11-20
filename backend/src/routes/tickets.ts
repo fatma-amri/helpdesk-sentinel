@@ -66,7 +66,7 @@ async function respondTicket(req: Request, t: TicketRow) {
 // GET /api/tickets?q=texte
 ticketsRouter.get('/', async (req, res) => {
   const user = req.user!
-  const q = typeof req.query.q === 'string' ? req.query.q : ''
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : ''
   const where: string[] = []
   const params: unknown[] = []
 
@@ -77,9 +77,9 @@ ticketsRouter.get('/', async (req, res) => {
     where.push(`t.status <> 'resolu'`)
   }
   if (q) {
-    // FAILLE n°1 (v1) — Injection SQL : le texte cherché est collé tel quel dans la requête.
-    // Avec q = ' OR 1=1-- un client voit les tickets de tout le monde ; avec UNION SELECT il lit la table users.
-    where.push(`(t.title ILIKE '%${q}%' OR ('#HD-' || t.id) ILIKE '%${q}%')`)
+    // Paramètre lié : le texte cherché n'est jamais interprété comme du SQL.
+    params.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+    where.push(`(t.title ILIKE $${params.length} OR ('#HD-' || t.id) ILIKE $${params.length})`)
   }
 
   const r = await query<TicketRow>(
