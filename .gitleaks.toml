@@ -1,0 +1,7 @@
+# Configuration Gitleaks : règles par défaut + exception documentée.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Modèles de configuration : valeurs d'exemple à remplacer, jamais de vrai secret"
+paths = ['''(^|/)\.env(\.[a-z]+)?\.example$''']

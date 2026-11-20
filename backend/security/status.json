@@ -1,0 +1,23 @@
+{
+  "_note": "Fichier écrit par le pipeline CI après chaque build (job report). Valeurs d'exemple tant que le pipeline n'est pas branché.",
+  "deployedRef": "v2-secured @ local",
+  "deployedAt": "2026-11-18T20:00:00Z",
+  "build": {
+    "number": 0,
+    "checks": [
+      { "stage": "Code source", "tool": "SAST · Semgrep", "result": "en attente du pipeline", "passed": null },
+      { "stage": "Dépendances", "tool": "Trivy fs", "result": "en attente du pipeline", "passed": null },
+      { "stage": "Image", "tool": "Trivy image", "result": "en attente du pipeline", "passed": null },
+      { "stage": "Secrets", "tool": "Gitleaks", "result": "en attente du pipeline", "passed": null },
+      { "stage": "Déploiement", "tool": "Checkov · manifests K8s", "result": "en attente du pipeline", "passed": null },
+      { "stage": "Après déploiement", "tool": "OWASP ZAP authentifié", "result": "en attente du pipeline", "passed": null }
+    ]
+  },
+  "blockedBuild": null,
+  "cluster": [
+    { "title": "Contrôle d’admission (Kyverno)", "detail": "Refuse les pods en root ou sans limites", "value": "à déployer", "tone": "neutral" },
+    { "title": "Réseau (NetworkPolicy)", "detail": "Tout refusé par défaut, flux autorisés au cas par cas", "value": "à déployer", "tone": "neutral" },
+    { "title": "Droits (RBAC)", "detail": "Compte de service sans accès au cluster", "value": "à déployer", "tone": "neutral" },
+    { "title": "Secrets", "detail": "Injectés à l’exécution", "value": "à déployer", "tone": "neutral" }
+  ]
+}
