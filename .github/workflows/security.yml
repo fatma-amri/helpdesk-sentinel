@@ -19,8 +19,14 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TRIVY_VERSION: v0.58.1
   GITLEAKS_IMAGE: zricethezav/gitleaks:v8.24.3
+  # Trivy via son image Docker officielle (même version partout, rien à installer)
+  TRIVY: >-
+    docker run --rm
+    -v ${{ github.workspace }}:/src -w /src
+    -v /var/run/docker.sock:/var/run/docker.sock
+    -v /tmp/trivy-cache:/root/.cache/trivy
+    aquasec/trivy:0.58.1
 
 jobs:
   # 1. Secrets dans TOUT l'historique Git (faille n°5)
@@ -68,21 +74,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Installer Trivy
-        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
+      - name: Préparer Trivy (base de vulnérabilités)
+        run: $TRIVY --version && $TRIVY image --download-db-only
       - name: Dépendances npm (bloquant si HIGH/CRITICAL corrigeable)
         run: |
-          trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+          $TRIVY fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --ignorefile .trivyignore.yaml --exit-code 1 --format table .
       - name: Dockerfiles et manifestes Kubernetes (bloquant si HIGH/CRITICAL)
         if: always()
         run: |
-          trivy config --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 .
+          $TRIVY config --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 .
       - name: Rapports complets (toutes sévérités)
         if: always()
         run: |
-          trivy fs --scanners vuln --format json --output trivy-fs.json .
-          trivy config --format json --output trivy-config.json .
+          $TRIVY fs --scanners vuln --format json --output trivy-fs.json .
+          $TRIVY config --format json --output trivy-config.json .
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,17 +101,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Installer Trivy
-        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
       - name: Construire les images
         run: |
           docker build -t helpdesk-sentinel/api:${{ github.sha }} backend
           docker build -t helpdesk-sentinel/web:${{ github.sha }} frontend
+      - name: Préparer Trivy (base de vulnérabilités)
+        run: $TRIVY --version && $TRIVY image --download-db-only
       - name: Scanner l'image de l'API (bloquant)
-        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/api:${{ github.sha }}
+        run: $TRIVY image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/api:${{ github.sha }}
       - name: Scanner l'image de l'interface (bloquant)
         if: always()
-        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/web:${{ github.sha }}
+        run: $TRIVY image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/web:${{ github.sha }}
       - name: Vérifier que l'API ne tourne pas en root (bloquant)
         if: always()
         run: |
@@ -115,8 +121,8 @@ jobs:
       - name: Rapports complets
         if: always()
         run: |
-          trivy image --format json --output trivy-image-api.json helpdesk-sentinel/api:${{ github.sha }} || true
-          trivy image --format json --output trivy-image-web.json helpdesk-sentinel/web:${{ github.sha }} || true
+          $TRIVY image --format json --output trivy-image-api.json helpdesk-sentinel/api:${{ github.sha }} || true
+          $TRIVY image --format json --output trivy-image-web.json helpdesk-sentinel/web:${{ github.sha }} || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
