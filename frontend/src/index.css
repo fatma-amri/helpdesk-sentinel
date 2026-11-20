@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* Jetons de la direction D (voir claude/decisions-design-helpdesk.md) */
+@theme {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-page: #fbfbf9;
+  --color-cream: #f6f6f3;
+  --color-line: #e5e5e0;
+  --color-line-soft: #f0f0eb;
+  --color-line-strong: #dadad3;
+  --color-ink: #111111;
+  --color-body: #33332e;
+  --color-mute: #62625b;
+  --color-ash: #91918c;
+
+  --color-brand: #d7263d;
+  --color-brand-hover: #b91c32;
+  --color-brand-soft: #fde2e4;
+  --color-brand-ink: #8a0a1c;
+
+  --color-new-bg: #e8edff;
+  --color-new-fg: #2a3fa8;
+  --color-progress-bg: #fff1d6;
+  --color-progress-fg: #5c3700;
+  --color-waiting-bg: #eeeafb;
+  --color-waiting-fg: #4a2e8a;
+  --color-done-bg: #c7f0da;
+  --color-done-fg: #103c25;
+
+  --radius-card: 16px;
+  --radius-panel: 32px;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Anneau de focus visible et cohérent pour la navigation au clavier */
+:focus-visible {
+  outline: 3px solid #435ee5;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

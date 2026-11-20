@@ -1,0 +1,62 @@
+# HelpDesk Sentinel — VERSION VULNÉRABLE (v1). À n'utiliser que sur votre machine de test.
+#   docker compose up -d --build
+#   docker compose run --rm seed
+#
+# FAILLE n°5 (v1) — Mots de passe écrits en clair dans ce fichier.
+# FAILLE n°11 (v1) — Base et API exposées sur le réseau, conteneurs en root sans limites.
+
+name: helpdesk-sentinel
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: helpdesk
+      POSTGRES_USER: helpdesk
+      POSTGRES_PASSWORD: Helpdesk2024!
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U helpdesk -d helpdesk"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: ./backend
+    image: helpdesk-sentinel/api:v1
+    command: ["node", "dist/db/migrate.js"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  seed:
+    image: helpdesk-sentinel/api:v1
+    pull_policy: never
+    profiles: [seed]
+    command: ["node", "dist/db/seed.js"]
+    environment:
+      SEED_PASSWORD: Demo-Sentinel-2026!
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    image: helpdesk-sentinel/api:v1
+    pull_policy: never
+    environment:
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build: ./frontend
+    image: helpdesk-sentinel/web:v1
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
+
+volumes:
+  db-data:
