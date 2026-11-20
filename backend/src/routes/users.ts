@@ -1,48 +1,46 @@
 import bcrypt from 'bcryptjs'
 import { Router } from 'express'
-import _ from 'lodash'
-import { issueSession, type Role } from '../lib/auth.js'
-import { one } from '../lib/db.js'
+import { ZodError } from 'zod'
+import { issueSession } from '../lib/auth.js'
+import { one, query } from '../lib/db.js'
 import { HttpError } from '../lib/errors.js'
 import { initials } from '../lib/present.js'
-import { audit } from '../lib/security.js'
+import { audit, recordSecurityEvent } from '../lib/security.js'
+import { profileBody } from '../lib/validation.js'
 
 export const usersRouter = Router()
 
-// PATCH /api/users/me
+// PATCH /api/users/me — liste blanche stricte : name, notifyByEmail, currentPassword, newPassword.
 usersRouter.patch('/me', async (req, res) => {
   const user = req.user!
+  let patch
+  try {
+    patch = profileBody.parse(req.body)
+  } catch (err) {
+    // Un champ « role » ou « id » dans le corps est une tentative d'élévation : on la refuse et on la trace.
+    if (err instanceof ZodError && err.issues.some((i) => i.code === 'unrecognized_keys' && i.keys.some((k) => ['role', 'id', 'status', 'is_honeytoken'].includes(k)))) {
+      await recordSecurityEvent(req, 'role_escalation', 'Bloqué · 400', { userId: user.id })
+    }
+    throw err
+  }
 
-  // FAILLE n°10 (v1) — Composant vulnérable : lodash 4.17.15 a des CVE connues
-  // (CVE-2020-8203 pollution de prototype via zipObjectDeep, CVE-2021-23337 via template…).
-  // npm audit et Trivy la signalent « high ». Ici on ne s'en sert que pour copier le corps de la requête :
-  // le risque vient de la version embarquée, que n'importe quel futur code pourrait exploiter.
-  const patch: Record<string, unknown> = _.merge({}, req.body)
-
-  if (typeof patch.newPassword === 'string') {
+  const changes: string[] = []
+  if (patch.newPassword) {
     const row = await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id])
-    const ok = await bcrypt.compare(String(patch.currentPassword ?? ''), row!.password_hash)
+    const ok = await bcrypt.compare(patch.currentPassword ?? '', row!.password_hash)
     if (!ok) throw new HttpError(400, 'Mot de passe actuel incorrect.')
-    patch.password_hash = await bcrypt.hash(patch.newPassword, 10)
+    const hash = await bcrypt.hash(patch.newPassword, 12)
+    // token_version + 1 : toutes les autres sessions deviennent invalides.
+    const r = await one<{ token_version: number }>('UPDATE users SET password_hash = $2, token_version = token_version + 1 WHERE id = $1 RETURNING token_version', [user.id, hash])
+    issueSession(res, { id: user.id, role: user.role, token_version: r!.token_version })
+    changes.push('Mot de passe')
   }
-  delete patch.currentPassword
-  delete patch.newPassword
-
-  // FAILLE n°4 (v1) — Mass assignment : chaque champ reçu devient une colonne mise à jour.
-  // Un client qui envoie { "role": "admin" } devient administrateur.
-  const columns = Object.keys(patch)
-    .map((k) => (k === 'notifyByEmail' ? 'notify_email' : k))
-    .filter((k) => /^[a-z_]+$/.test(k))
-  const values = Object.entries(patch)
-    .filter(([k]) => /^[a-z_]+$/.test(k === 'notifyByEmail' ? 'notify_email' : k))
-    .map(([, v]) => v)
-  let updated = { id: user.id, name: user.name, email: user.email, role: user.role as Role, token_version: 0 }
-  if (columns.length) {
-    const set = columns.map((c, i) => `${c} = $${i + 2}`).join(', ')
-    updated = (await one(`UPDATE users SET ${set} WHERE id = $1 RETURNING id, name, email, role, token_version`, [user.id, ...values]))!
-    await audit(req, user, 'profile.update', columns.join(', '))
+  if (patch.name !== undefined || patch.notifyByEmail !== undefined) {
+    await query('UPDATE users SET name = COALESCE($2, name), notify_email = COALESCE($3, notify_email) WHERE id = $1', [user.id, patch.name ?? null, patch.notifyByEmail ?? null])
+    changes.push('Nom affiché / préférences')
   }
+  if (changes.length) await audit(req, { ...user, name: patch.name ?? user.name }, 'profile.update', changes.join(', '))
 
-  issueSession(res, updated)
-  res.json({ ok: true, user: { id: updated.id, name: updated.name, initials: initials(updated.name), role: updated.role, email: updated.email } })
+  const name = patch.name ?? user.name
+  res.json({ ok: true, user: { id: user.id, name, initials: initials(name), role: user.role, email: user.email } })
 })
