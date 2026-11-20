@@ -1,0 +1,22 @@
+[
+ {
+  "Description": "Detected a Generic API Key, potentially exposing access to various services and sensitive operations.",
+  "StartLine": 7,
+  "EndLine": 7,
+  "StartColumn": 20,
+  "EndColumn": 62,
+  "Match": "SECRET = '***SECRET-REVOQUE***'",
+  "Secret": "***SECRET-REVOQUE***",
+  "File": "backend/src/config.ts",
+  "SymlinkFile": "",
+  "Commit": "ba61df3ebc4f6c4b8549e737d6504f8c58b96a5b",
+  "Entropy": 5,
+  "Author": "fatma-amri",
+  "Email": "fatma.amri@tek-up.de",
+  "Date": "2026-11-20T19:22:28Z",
+  "Message": "v1 : application HelpDesk volontairement vulnérable (12 failles, voir docs/FAILLES.md)",
+  "Tags": [],
+  "RuleID": "generic-api-key",
+  "Fingerprint": "ba61df3ebc4f6c4b8549e737d6504f8c58b96a5b:backend/src/config.ts:generic-api-key:7"
+ }
+]
