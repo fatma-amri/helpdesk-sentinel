@@ -1,0 +1,12 @@
+# Exceptions Trivy — chaque entrée DOIT avoir : une justification, un responsable et une date d'expiration.
+# Après la date, l'exception ne s'applique plus et le pipeline redevient rouge.
+# Processus : voir docs/POLITIQUE-BLOCAGE.md, section « Exceptions ».
+#
+# Exemple (à recopier sans le # si besoin) :
+# vulnerabilities:
+#   - id: CVE-2024-12345
+#     paths: ["frontend/package-lock.json"]
+#     statement: "Dépendance de build uniquement, jamais livrée dans l'image. Responsable : Omar. Revue le 15/12."
+#     expired_at: 2026-12-31
+vulnerabilities: []
+misconfigurations: []

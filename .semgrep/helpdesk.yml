@@ -1,0 +1,102 @@
+# Règles Semgrep propres à HelpDesk Sentinel.
+# Elles ciblent les failles de docs/FAILLES.md. Sévérité ERROR = bloquant dans le pipeline.
+rules:
+  - id: sql-interpolation-dans-requete
+    message: >-
+      Faille n°1 (injection SQL) : une valeur est insérée dans le texte SQL entre apostrophes.
+      Utiliser un paramètre lié ($1, $2…) passé à query().
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A03:2021 Injection", cwe: "CWE-89" }
+    pattern-regex: (?i)\b(select|insert|update|delete|where|like|ilike|values)\b[^`;]*'%?\$\{
+
+  - id: update-colonnes-dynamiques
+    message: >-
+      Faille n°4 (mass assignment) : les colonnes du UPDATE sont construites à partir de la requête.
+      Valider le corps avec une liste blanche stricte (zod .strict()) et écrire les colonnes en dur.
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A01:2021 Broken Access Control", cwe: "CWE-915" }
+    pattern-regex: (?i)UPDATE\s+\w+\s+SET\s+\$\{
+
+  - id: react-html-non-echappe
+    message: >-
+      Faille n°2 (XSS) : dangerouslySetInnerHTML injecte du HTML non échappé.
+      Afficher le texte normalement (React l'échappe) ou le nettoyer avec DOMPurify.
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A03:2021 Injection", cwe: "CWE-79" }
+    pattern-regex: dangerouslySetInnerHTML
+
+  - id: chemin-fichier-depuis-requete
+    message: >-
+      Faille n°8 (path traversal) : un chemin de fichier vient de la requête.
+      Désigner les fichiers par un identifiant en base et vérifier que le chemin reste dans le dossier.
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A01:2021 Broken Access Control", cwe: "CWE-22" }
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.params
+    pattern-sanitizers:
+      # storedPath() résout le nom stocké en base et vérifie qu'il reste dans le dossier des pièces jointes
+      - pattern: storedPath(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.sendFile($P, ...)
+              - pattern: $RES.download($P, ...)
+              - pattern: fs.readFile($P, ...)
+              - pattern: readFile($P, ...)
+          - focus-metavariable: $P
+
+  - id: requete-sortante-url-utilisateur
+    message: >-
+      Faille n°12 (SSRF) : le serveur appelle une adresse fournie par le client.
+      Vérifier le schéma, une liste de domaines autorisés et refuser les IP internes avant fetch().
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A10:2021 SSRF", cwe: "CWE-918" }
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.body
+      - pattern: $REQ.query
+    pattern-sanitizers:
+      - pattern: checkScreenshotUrl(...)
+    pattern-sinks:
+      - patterns:
+          - pattern: fetch($URL, ...)
+          - focus-metavariable: $URL
+
+  - id: jwt-verify-sans-algorithme
+    message: >-
+      Failles n°5/n°6 : jwt.verify sans liste d'algorithmes autorisés.
+      Passer { algorithms: ['HS256'] } (et vérifier l'émetteur).
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A07:2021 Identification and Authentication Failures", cwe: "CWE-347" }
+    patterns:
+      - pattern-either:
+          - pattern: jwt.verify($T, $K)
+          - pattern: jwt.verify($T, $K, $OPTS)
+      - pattern-not: "jwt.verify($T, $K, {..., algorithms: $A, ...})"
+
+  - id: cookie-session-lisible-par-js
+    message: >-
+      Faille n°6 : cookie de session avec httpOnly: false, lisible par un script injecté (XSS).
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A07:2021 Identification and Authentication Failures", cwe: "CWE-1004" }
+    pattern: "$RES.cookie($N, $V, {..., httpOnly: false, ...})"
+
+  - id: pile-erreur-renvoyee-au-client
+    message: >-
+      Faille n°11 : la pile d'appels est renvoyée au client. Renvoyer un message générique et
+      garder le détail dans les journaux.
+    severity: ERROR
+    languages: [typescript, javascript]
+    metadata: { owasp: "A05:2021 Security Misconfiguration", cwe: "CWE-209" }
+    pattern-either:
+      - pattern: "$RES.json({..., stack: $S, ...})"
+      - pattern: "$RES.status($C).json({..., stack: $S, ...})"
