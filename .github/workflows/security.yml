@@ -1,0 +1,183 @@
+# Pipeline de sécurité HelpDesk Sentinel
+# Chaque job est BLOQUANT : s'il échoue, le pipeline est rouge et la fusion dans main est refusée
+# (règle de protection de branche sur le job « porte-securite »).
+# Politique détaillée et exceptions : docs/POLITIQUE-BLOCAGE.md
+
+name: securite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: securite-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_VERSION: v0.58.1
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.24.3
+
+jobs:
+  # 1. Secrets dans TOUT l'historique Git (faille n°5)
+  secrets:
+    name: Secrets (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks sur l'historique complet
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            detect --source . -c .gitleaks.toml --redact -v \
+            --report-format json --report-path gitleaks.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapport-gitleaks
+          path: gitleaks.json
+          if-no-files-found: ignore
+
+  # 2. Analyse statique du code (failles n°1, 2, 4, 6, 8, 11, 12)
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.97.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Règles du projet (bloquant)
+        run: semgrep scan --config .semgrep/ --error --metrics=off --json --output semgrep-projet.json backend/src frontend/src || (semgrep scan --config .semgrep/ --metrics=off backend/src frontend/src; exit 1)
+      - name: Règles OWASP publiques (rapport, non bloquant)
+        if: always()
+        run: semgrep scan --config p/owasp-top-ten --config p/typescript --config p/nodejsscan --metrics=off --json --output semgrep-owasp.json backend/src frontend/src || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapports-semgrep
+          path: semgrep-*.json
+
+  # 3. Dépendances vulnérables (faille n°10) et configuration des Dockerfiles / manifestes (faille n°11)
+  dependances-et-config:
+    name: Dépendances + IaC (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer Trivy
+        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
+      - name: Dépendances npm (bloquant si HIGH/CRITICAL corrigeable)
+        run: |
+          trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml --exit-code 1 --format table .
+      - name: Dockerfiles et manifestes Kubernetes (bloquant si HIGH/CRITICAL)
+        if: always()
+        run: |
+          trivy config --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml --exit-code 1 .
+      - name: Rapports complets (toutes sévérités)
+        if: always()
+        run: |
+          trivy fs --scanners vuln --format json --output trivy-fs.json .
+          trivy config --format json --output trivy-config.json .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapports-trivy-fs-config
+          path: trivy-*.json
+
+  # 4. Construction des images puis scan (faille n°11 : image de base, utilisateur root)
+  images:
+    name: Images (build + Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer Trivy
+        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin "$TRIVY_VERSION"
+      - name: Construire les images
+        run: |
+          docker build -t helpdesk-sentinel/api:${{ github.sha }} backend
+          docker build -t helpdesk-sentinel/web:${{ github.sha }} frontend
+      - name: Scanner l'image de l'API (bloquant)
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/api:${{ github.sha }}
+      - name: Scanner l'image de l'interface (bloquant)
+        if: always()
+        run: trivy image --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 helpdesk-sentinel/web:${{ github.sha }}
+      - name: Vérifier que l'API ne tourne pas en root (bloquant)
+        if: always()
+        run: |
+          user=$(docker image inspect -f '{{.Config.User}}' helpdesk-sentinel/api:${{ github.sha }})
+          echo "Utilisateur de l'image API : '${user:-root}'"
+          [ -n "$user" ] && [ "$user" != "root" ] && [ "$user" != "0" ]
+      - name: Rapports complets
+        if: always()
+        run: |
+          trivy image --format json --output trivy-image-api.json helpdesk-sentinel/api:${{ github.sha }} || true
+          trivy image --format json --output trivy-image-web.json helpdesk-sentinel/web:${{ github.sha }} || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapports-trivy-images
+          path: trivy-image-*.json
+
+  # 5. Tests de sécurité automatisés contre une vraie base PostgreSQL (les 12 failles)
+  tests:
+    name: Tests de sécurité (API)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: helpdesk
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: helpdesk_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U helpdesk -d helpdesk_test"
+          --health-interval 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://helpdesk:ci-only-password@localhost:5432/helpdesk_test
+      # Secrets jetables, propres au CI (aucun lien avec ceux de production)
+      JWT_SECRET: ${{ github.run_id }}-${{ github.sha }}
+      SEED_PASSWORD: Ci-Only-Seed-2026!
+      UPLOAD_DIR: /tmp/uploads
+      SECURITY_STATUS_FILE: ./security/status.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: "Backend — dépendances, types, tests"
+        working-directory: backend
+        run: |
+          npm ci
+          npx tsc --noEmit -p tsconfig.json
+          npm test
+      - name: "Frontend — dépendances, lint, build"
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+  # Porte unique : à déclarer comme « required status check » sur la branche main
+  porte-securite:
+    name: Porte de sécurité
+    runs-on: ubuntu-latest
+    needs: [secrets, sast, dependances-et-config, images, tests]
+    if: always()
+    steps:
+      - name: Tous les contrôles doivent être verts
+        run: |
+          echo "secrets=${{ needs.secrets.result }} sast=${{ needs.sast.result }} deps-config=${{ needs.dependances-et-config.result }} images=${{ needs.images.result }} tests=${{ needs.tests.result }}"
+          [ "${{ needs.secrets.result }}" = success ] && [ "${{ needs.sast.result }}" = success ] && \
+          [ "${{ needs.dependances-et-config.result }}" = success ] && [ "${{ needs.images.result }}" = success ] && \
+          [ "${{ needs.tests.result }}" = success ]
