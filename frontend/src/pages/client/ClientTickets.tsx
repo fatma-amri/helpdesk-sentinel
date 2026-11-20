@@ -8,7 +8,6 @@ import { AppHeader } from '../../components/AppHeader'
 import { Avatar, Button, Pill, PersonalDataBadge, SlaBar, StatusPill, Stepper, TypingDots } from '../../components/ui'
 import { cx, formatSla, stagger } from '../../lib/format'
 import { listTickets, sendMessage } from '../../lib/api'
-import { richText } from '../../lib/richText'
 import type { Message, Ticket } from '../../lib/types'
 
 const ALLOWED = ['application/pdf', 'image/png', 'image/jpeg']
@@ -204,12 +203,14 @@ function TicketDetail({ ticket, onSend }: { ticket: Ticket; onSend: (m: Message)
                   </span>
                   {m.body && (
                     <div
-                      dangerouslySetInnerHTML={{ __html: richText(m.body) }}
                       className={cx(
                         'px-4 py-3.5 text-[15px] leading-normal whitespace-pre-wrap',
                         m.role === 'client' ? 'rounded-[16px_16px_4px_16px] bg-ink text-white' : 'rounded-[16px_16px_16px_4px] border border-line bg-white',
                       )}
-                    />
+                    >
+                      {/* Texte rendu tel quel par React : pas d'injection HTML possible ici (v2) */}
+                      {m.body}
+                    </div>
                   )}
                   {m.attachment && (
                     <span className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-[13px]">

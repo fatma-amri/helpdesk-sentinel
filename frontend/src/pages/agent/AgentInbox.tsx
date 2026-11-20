@@ -6,7 +6,6 @@ import { useAuth } from '../../auth/AuthContext'
 import { Avatar, Button, Logo, Pill, SlaBar, StatusPill } from '../../components/ui'
 import { cx, formatSla, slaTextClass, statusLabel } from '../../lib/format'
 import { listTickets, revealContact, sendMessage, updateTicket, USE_MOCK } from '../../lib/api'
-import { richText } from '../../lib/richText'
 import type { Ticket, TicketStatus } from '../../lib/types'
 
 type Queue = 'mine' | 'unassigned' | 'late' | 'security'
@@ -352,7 +351,7 @@ function AgentTicket({ ticket, me, onUpdate }: { ticket: Ticket; me: string; onU
                 )}
               >
                 <b className={cx('mb-0.5 block text-xs', m.role === 'client' ? 'text-mute' : 'text-white/70')}>{m.author} · {m.at}</b>
-                <span dangerouslySetInnerHTML={{ __html: richText(m.body) }} />
+                {m.body}
               </motion.div>
             ),
           )}
