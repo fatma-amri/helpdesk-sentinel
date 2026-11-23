@@ -1,0 +1,11 @@
+# Espace de noms dédié. Pod Security Admission en mode « restricted » :
+# Kubernetes refuse lui-même tout pod root, privilégié ou sans seccomp.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: helpdesk
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

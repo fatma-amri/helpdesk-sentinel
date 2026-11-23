@@ -1,0 +1,68 @@
+# API Node.js : image distroless (ni shell ni gestionnaire de paquets), utilisateur nonroot (65532).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: helpdesk
+  labels: { app: helpdesk-api }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: helpdesk-api } }
+  template:
+    metadata: { labels: { app: helpdesk-api } }
+    spec:
+      serviceAccountName: helpdesk-api
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: helpdesk-sentinel/api:local
+          imagePullPolicy: Never
+          env:
+            - { name: NODE_ENV, value: production }
+            - { name: TRUST_PROXY, value: "true" }
+            - { name: COOKIE_SECURE, value: "false" }
+            - { name: LOG_LEVEL, value: info }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: JWT_SECRET } }
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: metrics, containerPort: 9464 }
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: uploads, mountPath: /app/uploads }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: uploads, emptyDir: { sizeLimit: 500Mi } }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: api, namespace: helpdesk }
+spec:
+  selector: { app: helpdesk-api }
+  ports:
+    - { name: http, port: 3000, targetPort: 3000 }
+    - { name: metrics, port: 9464, targetPort: 9464 }

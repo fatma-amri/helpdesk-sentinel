@@ -1,0 +1,46 @@
+# Job « seed » : même image et mêmes protections que l'API.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seed
+  namespace: helpdesk
+  labels: { app: helpdesk-api-job }
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata: { labels: { app: helpdesk-api-job } }
+    spec:
+      restartPolicy: Never
+      serviceAccountName: helpdesk-api
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: seed
+          image: helpdesk-sentinel/api:local
+          imagePullPolicy: Never
+          args: ["dist/db/seed.js"]
+          env:
+            - { name: NODE_ENV, value: production }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: JWT_SECRET } }
+            - name: SEED_PASSWORD
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: SEED_PASSWORD } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
