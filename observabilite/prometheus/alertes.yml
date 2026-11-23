@@ -1,0 +1,32 @@
+groups:
+  - name: helpdesk-securite
+    rules:
+      - alert: ApiInjoignable
+        expr: up{job="helpdesk-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "L'API HelpDesk Sentinel ne répond plus aux métriques depuis 1 minute."
+
+      - alert: AttaqueDetectee
+        expr: sum by (type) (increase(helpdesk_security_events_total[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Attaque détectée par l'application : {{ $labels.type }}"
+          description: "{{ $value | humanize }} événement(s) de type {{ $labels.type }} en 5 minutes. Voir le tableau de bord et les journaux Loki (correlationId)."
+
+      - alert: ForceBruteProbable
+        expr: sum(increase(helpdesk_login_attempts_total{result=~"failure|locked"}[5m])) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 10 échecs de connexion en 5 minutes : force brute probable."
+
+      - alert: HoneytokenUtilise
+        expr: sum(increase(helpdesk_security_events_total{type="honeytoken"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Le compte piège admin.backup a été utilisé : attaque certaine, IP bannie, incident ouvert."

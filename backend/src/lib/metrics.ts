@@ -30,3 +30,13 @@ export const piiReveals = new client.Counter({
   help: 'Affichages de données personnelles masquées',
   registers: [registry],
 })
+
+// Séries créées à 0 dès le démarrage. Sans elles, Prometheus ne voit une série qu'à son premier
+// événement et ne compte pas ce premier événement dans increase()/rate() : la toute première
+// attaque d'un type passerait inaperçue dans les alertes et les tableaux de bord.
+for (const type of ['sqli', 'xss', 'path_traversal', 'idor', 'bruteforce', 'honeytoken', 'role_escalation', 'ssrf', 'upload_rejected', 'ip_banned', 'forbidden']) {
+  securityEvents.inc({ type }, 0)
+}
+for (const result of ['success', 'failure', 'locked', 'honeytoken']) {
+  loginAttempts.inc({ result }, 0)
+}

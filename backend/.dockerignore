@@ -1,2 +1,10 @@
 node_modules
 dist
+uploads
+test
+scripts
+coverage
+.env
+.env.*
+*.log
+.git

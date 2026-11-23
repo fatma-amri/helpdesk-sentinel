@@ -1,26 +1,31 @@
-// Configuration de l'application.
+// Configuration lue UNIQUEMENT depuis l'environnement.
+// Aucun secret n'a de valeur par défaut : l'application refuse de démarrer s'il manque.
+
+function required(name: string): string {
+  const v = process.env[name]
+  if (!v) throw new Error(`Variable d'environnement manquante : ${name}`)
+  return v
+}
 
 const env = process.env.NODE_ENV ?? 'development'
 
-// FAILLE n°5 (v1) — Secret écrit en dur dans le code source.
-// Si JWT_SECRET n'est pas fourni, on retombe sur cette valeur, visible par quiconque lit le dépôt Git.
-const DEFAULT_JWT_SECRET = '***SECRET-REVOQUE***'
-const DEFAULT_DATABASE_URL = 'postgres://helpdesk:***SECRET-REVOQUE***@db:5432/helpdesk'
+const jwtSecret = required('JWT_SECRET')
+if (jwtSecret.length < 32) throw new Error('JWT_SECRET doit faire au moins 32 caractères')
 
 export const config = {
   env,
   isProd: env === 'production',
   port: Number(process.env.PORT ?? 3000),
   metricsPort: Number(process.env.METRICS_PORT ?? 9464),
-  databaseUrl: process.env.DATABASE_URL || DEFAULT_DATABASE_URL,
-  jwtSecret: process.env.JWT_SECRET || DEFAULT_JWT_SECRET,
+  databaseUrl: required('DATABASE_URL'),
+  jwtSecret,
   // FAILLE n°6 (v1) — Jeton valable 30 jours.
-  tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 30 * 24 * 3600),
+  tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 15 * 60),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
-  // FAILLE n°7 (v1) — Limite de taille très haute.
-  maxUploadBytes: 50 * 1024 * 1024,
-  screenshotHosts: [] as string[],
+  maxUploadBytes: 5 * 1024 * 1024,
+  /** Domaines autorisés pour « importer une capture depuis une adresse » (anti-SSRF) */
+  screenshotHosts: (process.env.SCREENSHOT_ALLOWED_HOSTS ?? 'i.imgur.com,images.exemple.tn').split(',').map((h) => h.trim()),
   securityStatusFile: process.env.SECURITY_STATUS_FILE ?? './security/status.json',
   login: { maxAttempts: 5, lockMinutes: 15 },
   slaMinutes: { haute: 120, moyenne: 240, basse: 960 } as const,

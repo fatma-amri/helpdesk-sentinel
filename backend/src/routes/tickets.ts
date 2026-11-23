@@ -1,11 +1,10 @@
 import { Router, type Request } from 'express'
-import path from 'node:path'
 import multer from 'multer'
 import { config } from '../config.js'
 import { requireRole, type AuthUser } from '../lib/auth.js'
 import { one, pool, query } from '../lib/db.js'
 import { badRequest, HttpError, notFound } from '../lib/errors.js'
-import { storeUpload } from '../lib/files.js'
+import { checkScreenshotUrl, fetchScreenshot, storedPath, storeUpload } from '../lib/files.js'
 import { piiReveals } from '../lib/metrics.js'
 import { presentMessage, presentTicket, type MessageRow, type TicketRow } from '../lib/present.js'
 import { audit, detectMiddleware, recordSecurityEvent } from '../lib/security.js'
@@ -94,14 +93,6 @@ ticketsRouter.get('/', async (req, res) => {
   res.json(r.rows.map((t) => presentTicket(t, msgs.get(t.id) ?? [])))
 })
 
-// GET /api/tickets/files?name=capture.png
-// FAILLE n°8 (v1) — Path traversal : le nom de fichier vient de l'URL et est collé au dossier.
-// name=../../../etc/passwd (ou ../.env) sort du dossier des pièces jointes.
-ticketsRouter.get('/files', async (req, res) => {
-  const name = String(req.query.name ?? '')
-  res.sendFile(path.resolve(config.uploadDir, name))
-})
-
 ticketsRouter.get('/:id', async (req, res) => {
   const t = await loadTicket(req, req.params.id)
   res.json(await respondTicket(req, t))
@@ -114,13 +105,20 @@ ticketsRouter.post('/', requireRole('client'), upload.single('file'), detectMidd
 
   let file: Awaited<ReturnType<typeof storeUpload>> | null = null
   if (req.file) {
-    file = await storeUpload(req.file.buffer, req.file.originalname, req.file.mimetype)
+    try {
+      file = await storeUpload(req.file.buffer, req.file.originalname)
+    } catch (err) {
+      await recordSecurityEvent(req, 'upload_rejected', 'Refusé', { userId: user.id })
+      throw err
+    }
   } else if (input.screenshotUrl) {
-    // FAILLE n°12 (v1) — SSRF : le serveur va chercher N'IMPORTE QUELLE adresse donnée par le client
-    // (réseau interne, 169.254.169.254 des métadonnées cloud, http://db:5432…) et stocke la réponse.
-    const res = await fetch(input.screenshotUrl)
-    const buf = Buffer.from(await res.arrayBuffer())
-    file = await storeUpload(buf, input.screenshotUrl.split('/').pop() || 'capture.txt', res.headers.get('content-type') ?? 'application/octet-stream')
+    try {
+      const url = await checkScreenshotUrl(input.screenshotUrl)
+      file = await storeUpload(await fetchScreenshot(url), url.pathname.split('/').pop() || 'capture')
+    } catch (err) {
+      await recordSecurityEvent(req, 'ssrf', 'Bloqué', { userId: user.id })
+      throw err
+    }
   }
 
   const sla = config.slaMinutes[input.priority]
@@ -161,7 +159,14 @@ ticketsRouter.post('/:id/messages', upload.single('file'), detectMiddleware, asy
   if (!input.body && !req.file) throw badRequest('Message vide.')
 
   let file: Awaited<ReturnType<typeof storeUpload>> | null = null
-  if (req.file) file = await storeUpload(req.file.buffer, req.file.originalname, req.file.mimetype)
+  if (req.file) {
+    try {
+      file = await storeUpload(req.file.buffer, req.file.originalname)
+    } catch (err) {
+      await recordSecurityEvent(req, 'upload_rejected', 'Refusé', { userId: user.id })
+      throw err
+    }
+  }
 
   const m = await one<{ id: number }>(`INSERT INTO messages (ticket_id, author_id, body, internal) VALUES ($1, $2, $3, $4) RETURNING id`, [t.id, user.id, input.body, input.internal])
   if (file) {
@@ -203,4 +208,17 @@ ticketsRouter.post('/:id/contact', requireRole('agent', 'admin'), async (req, re
   piiReveals.inc()
   await audit(req, req.user!, 'contact.reveal', `Ticket #HD-${t.id} · ${t.client_name}`)
   res.set('Cache-Control', 'no-store').json({ email: t.client_email, phone: t.client_phone ?? '—' })
+})
+
+// GET /api/tickets/attachments/:id → téléchargement (accès vérifié via le ticket)
+ticketsRouter.get('/attachments/:id', async (req, res) => {
+  const id = idParam.parse(req.params.id)
+  const f = await one<{ stored_name: string; original_name: string; mime: string; ticket_id: number }>(
+    `SELECT f.stored_name, f.original_name, f.mime, m.ticket_id FROM attachments f JOIN messages m ON m.id = f.message_id WHERE f.id = $1`,
+    [id],
+  )
+  if (!f) throw notFound()
+  await loadTicket(req, f.ticket_id)
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" })
+  res.download(storedPath(f.stored_name), f.original_name, { headers: { 'Content-Type': f.mime } })
 })
