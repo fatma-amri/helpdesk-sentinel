@@ -1,12 +1,23 @@
 # Exceptions Trivy — chaque entrée DOIT avoir : une justification, un responsable et une date d'expiration.
 # Après la date, l'exception ne s'applique plus et le pipeline redevient rouge.
 # Processus : voir docs/POLITIQUE-BLOCAGE.md, section « Exceptions ».
-#
-# Exemple (à recopier sans le # si besoin) :
-# vulnerabilities:
-#   - id: CVE-2024-12345
-#     paths: ["frontend/package-lock.json"]
-#     statement: "Dépendance de build uniquement, jamais livrée dans l'image. Responsable : Omar. Revue le 15/12."
-#     expired_at: 2026-12-31
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-113425
+    statement: "nginx 1.30.6 (image officielle pas encore reconstruite en 1.30.7). Module mail non utilisé. Responsable : Fatma. Revue le 14/12/2026."
+    expired_at: 2026-12-14
+  - id: CVE-2026-121810
+    statement: "nginx 1.30.6. HTTP/3 (QUIC) non activé : listen 8080 en HTTP/1.1 seulement. Responsable : Fatma."
+    expired_at: 2026-12-14
+  - id: CVE-2026-123007
+    statement: "nginx 1.30.6. HTTP/2 non activé dans nginx.conf. Responsable : Fatma."
+    expired_at: 2026-12-14
+  - id: CVE-2026-123633
+    statement: "nginx 1.30.6. HTTP/2 non activé dans nginx.conf. Responsable : Fatma."
+    expired_at: 2026-12-14
+  - id: CVE-2026-118899
+    statement: "nginx 1.30.6. Pas de TLS dans le conteneur (ssl non configuré). Responsable : Fatma."
+    expired_at: 2026-12-14
+  - id: CVE-2026-123634
+    statement: "nginx 1.30.6. Directive resolver non utilisée (proxy_pass vers un nom résolu au démarrage). Responsable : Fatma."
+    expired_at: 2026-12-14
 misconfigurations: []
