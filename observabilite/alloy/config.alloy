@@ -1,0 +1,55 @@
+// Alloy collecte les journaux des conteneurs de HelpDesk Sentinel et les envoie à Loki.
+
+discovery.docker "conteneurs" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// On ne garde que les conteneurs du projet helpdesk-sentinel, étiquetés par service (api, web, db…).
+discovery.relabel "helpdesk" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "helpdesk-sentinel"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "helpdesk" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.conteneurs.targets
+  labels        = {"app" = "helpdesk-sentinel"}
+  relabel_rules = discovery.relabel.helpdesk.rules
+  forward_to    = [loki.process.json.receiver]
+}
+
+// Les journaux de l'API sont en JSON (pino). On transforme deux champs en étiquettes
+// pour filtrer vite : event="security" et type_attaque (sqli, xss, bruteforce, honeytoken…).
+loki.process "json" {
+  stage.json {
+    expressions = {
+      evenement    = "event",
+      type_attaque = "type",
+    }
+  }
+
+  stage.labels {
+    values = {
+      evenement    = "",
+      type_attaque = "",
+    }
+  }
+
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

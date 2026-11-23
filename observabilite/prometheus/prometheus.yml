@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alertes.yml
+
+scrape_configs:
+  # Métriques de l'API : port interne 9464, jamais exposé à l'extérieur.
+  - job_name: helpdesk-api
+    static_configs:
+      - targets: ["api:9464"]
+        labels:
+          app: helpdesk-sentinel
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
