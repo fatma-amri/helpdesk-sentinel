@@ -20,7 +20,7 @@ export const config = {
   databaseUrl: required('DATABASE_URL'),
   jwtSecret,
   // FAILLE n°6 (v1) — Jeton valable 30 jours.
-  tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 30 * 24 * 3600),
+  tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 15 * 60),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   // FAILLE n°7 (v1) — Limite de taille très haute.
