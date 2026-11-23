@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 KYVERNO_VERSION=v1.13.4
 
-[ -f .env ] || { echo "Fichier .env introuvable à la racine du dépôt."; exit 1; }
+[[ -f .env ]] || { echo "Fichier .env introuvable à la racine du dépôt."; exit 1; }
 set -a; . ./.env; set +a
 : "${POSTGRES_PASSWORD:?manquant dans .env}" "${JWT_SECRET:?manquant dans .env}" "${SEED_PASSWORD:?manquant dans .env}"
 
@@ -63,4 +63,4 @@ kubectl -n helpdesk get pods,svc,networkpolicy
 echo
 echo "Déployé. Pour l'ouvrir depuis le Mac :"
 echo "  kubectl -n helpdesk port-forward svc/web 8081:8080 --address 0.0.0.0"
-echo "  puis http://IP_DE_LA_VM:8081"
+echo "  puis ouvrir le port 8081 de la VM dans le navigateur"
