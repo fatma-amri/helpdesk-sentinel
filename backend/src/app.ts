@@ -59,6 +59,15 @@ export function createApp() {
     next()
   })
 
+  // Anti-CSRF : les requêtes qui modifient des données doivent porter un en-tête personnalisé,
+  // qu'un formulaire d'un autre site ne peut pas ajouter (en plus du cookie SameSite=Strict).
+  app.use((req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && req.get('X-Requested-With') !== 'sentinel') {
+      return res.status(403).json({ error: 'Requête refusée.' })
+    }
+    next()
+  })
+
   // Détection (pas de blocage : les requêtes sont déjà sûres) → journaux, métriques, Security Center.
   app.use(detectMiddleware)
 
