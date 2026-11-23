@@ -1,3 +1,9 @@
+# HelpDesk Sentinel — VERSION VULNÉRABLE (v1). À n'utiliser que sur votre machine de test.
+#   docker compose up -d --build
+#   docker compose run --rm seed
+#
+# Les secrets viennent du fichier .env (jamais commité) : cp .env.example .env, puis remplir.
+# FAILLE n°11 (v1) — Base et API exposées sur le réseau, conteneurs en root sans limites.
 
 name: helpdesk-sentinel
 
@@ -7,59 +13,47 @@ services:
     environment:
       POSTGRES_DB: helpdesk
       POSTGRES_USER: helpdesk
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
     ports:
       - "5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
-      test:
-        - CMD-SHELL
-        - pg_isready -U helpdesk -d helpdesk
+      test: ["CMD-SHELL", "pg_isready -U helpdesk -d helpdesk"]
       interval: 5s
       retries: 10
 
   migrate:
     build: ./backend
     image: helpdesk-sentinel/api:v1
-    environment:
-      DATABASE_URL: postgresql://helpdesk:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/helpdesk
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
-      NODE_ENV: development
     command: ["node", "dist/db/migrate.js"]
+    environment: &api-env
+      DATABASE_URL: postgres://helpdesk:${POSTGRES_PASSWORD:?à définir dans .env}@db:5432/helpdesk
+      JWT_SECRET: ${JWT_SECRET:?à définir dans .env}
     depends_on:
-      db:
-        condition: service_healthy
+      db: { condition: service_healthy }
 
   seed:
     image: helpdesk-sentinel/api:v1
     pull_policy: never
-    profiles:
-      - seed
-    environment:
-      DATABASE_URL: postgresql://helpdesk:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/helpdesk
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
-      SEED_PASSWORD: ${SEED_PASSWORD:?SEED_PASSWORD is required}
-      NODE_ENV: development
+    profiles: [seed]
     command: ["node", "dist/db/seed.js"]
+    environment:
+      <<: *api-env
+      SEED_PASSWORD: ${SEED_PASSWORD:?à définir dans .env}
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      migrate: { condition: service_completed_successfully }
 
   api:
     image: helpdesk-sentinel/api:v1
     pull_policy: never
     environment:
+      <<: *api-env
       NODE_ENV: development
-      DATABASE_URL: postgresql://helpdesk:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/helpdesk
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
-      TOKEN_TTL_SECONDS: "900"
-      COOKIE_SECURE: "false"
     ports:
       - "3000:3000"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      migrate: { condition: service_completed_successfully }
 
   web:
     build: ./frontend
@@ -71,4 +65,3 @@ services:
 
 volumes:
   db-data:
-
