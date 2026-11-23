@@ -8,7 +8,7 @@ import { badRequest, HttpError, notFound } from '../lib/errors.js'
 import { storeUpload } from '../lib/files.js'
 import { piiReveals } from '../lib/metrics.js'
 import { presentMessage, presentTicket, type MessageRow, type TicketRow } from '../lib/present.js'
-import { audit, detectMiddleware } from '../lib/security.js'
+import { audit, detectMiddleware, recordSecurityEvent } from '../lib/security.js'
 import { idParam, messageBody, newTicketBody, ticketPatch } from '../lib/validation.js'
 
 export const ticketsRouter = Router()
@@ -48,13 +48,17 @@ async function messagesFor(ticketIds: number[], viewer: AuthUser) {
 }
 
 /**
- * FAILLE n°3 (v1) — IDOR : on charge le ticket par son numéro sans vérifier à qui il appartient.
- * Un client connecté lit n'importe quel ticket (et ses coordonnées) en changeant l'id dans l'URL.
+ * Charge un ticket en vérifiant que l'utilisateur a le droit de le voir.
+ * Un client qui demande le ticket d'un autre reçoit 404 (comme s'il n'existait pas) et l'essai est journalisé.
  */
-async function loadTicket(_req: Request, rawId: unknown) {
+async function loadTicket(req: Request, rawId: unknown) {
   const id = idParam.parse(rawId)
   const t = await one<TicketRow & { client_id: number }>(`${TICKET_SELECT} WHERE t.id = $1`, [id])
   if (!t) throw notFound()
+  if (req.user!.role === 'client' && t.client_id !== req.user!.id) {
+    await recordSecurityEvent(req, 'idor', 'Bloqué · 404', { userId: req.user!.id })
+    throw notFound()
+  }
   return t
 }
 
@@ -66,7 +70,7 @@ async function respondTicket(req: Request, t: TicketRow) {
 // GET /api/tickets?q=texte
 ticketsRouter.get('/', async (req, res) => {
   const user = req.user!
-  const q = typeof req.query.q === 'string' ? req.query.q : ''
+  const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 100) : ''
   const where: string[] = []
   const params: unknown[] = []
 
@@ -77,9 +81,9 @@ ticketsRouter.get('/', async (req, res) => {
     where.push(`t.status <> 'resolu'`)
   }
   if (q) {
-    // FAILLE n°1 (v1) — Injection SQL : le texte cherché est collé tel quel dans la requête.
-    // Avec q = ' OR 1=1-- un client voit les tickets de tout le monde ; avec UNION SELECT il lit la table users.
-    where.push(`(t.title ILIKE '%${q}%' OR ('#HD-' || t.id) ILIKE '%${q}%')`)
+    // Paramètre lié : le texte cherché n'est jamais interprété comme du SQL.
+    params.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+    where.push(`(t.title ILIKE $${params.length} OR ('#HD-' || t.id) ILIKE $${params.length})`)
   }
 
   const r = await query<TicketRow>(
