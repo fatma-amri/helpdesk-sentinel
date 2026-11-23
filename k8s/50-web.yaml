@@ -1,0 +1,50 @@
+# Interface : nginx non privilégié (uid 101), port 8080, système de fichiers en lecture seule.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: helpdesk
+  labels: { app: helpdesk-web }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: helpdesk-web } }
+  template:
+    metadata: { labels: { app: helpdesk-web } }
+    spec:
+      serviceAccountName: helpdesk-web
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: web
+          image: helpdesk-sentinel/web:local
+          imagePullPolicy: Never
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: cache, mountPath: /var/cache/nginx }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: cache, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: helpdesk }
+spec:
+  type: NodePort
+  selector: { app: helpdesk-web }
+  ports: [{ name: http, port: 8080, targetPort: 8080, nodePort: 30080 }]

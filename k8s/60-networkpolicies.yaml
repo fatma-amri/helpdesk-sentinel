@@ -1,0 +1,82 @@
+# Réseau : tout est refusé par défaut, puis on ouvre uniquement les flux nécessaires.
+#   navigateur → web:8080 → api:3000 → db:5432     (+ DNS, + HTTPS sortant de l'API)
+# Nécessite un CNI qui applique les NetworkPolicy : minikube start --cni=calico
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: tout-refuser-par-defaut, namespace: helpdesk }
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: autoriser-dns, namespace: helpdesk }
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# web : reçoit le trafic des utilisateurs, ne parle qu'à l'API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web, namespace: helpdesk }
+spec:
+  podSelector: { matchLabels: { app: helpdesk-web } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports: [{ protocol: TCP, port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: helpdesk-api } } }]
+      ports: [{ protocol: TCP, port: 3000 }]
+---
+# api : reçoit seulement de web (3000) et de la supervision (9464) ;
+# parle à la base et, pour la capture par URL, à Internet en HTTPS (jamais au réseau interne).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: api, namespace: helpdesk }
+spec:
+  podSelector: { matchLabels: { app: helpdesk-api } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: helpdesk-web } } }]
+      ports: [{ protocol: TCP, port: 3000 }]
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } } }]
+      ports: [{ protocol: TCP, port: 9464 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: helpdesk-db } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8"]
+      ports: [{ protocol: TCP, port: 443 }]
+---
+# Jobs de migration et de chargement : seulement la base.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: jobs, namespace: helpdesk }
+spec:
+  podSelector: { matchLabels: { app: helpdesk-api-job } }
+  policyTypes: ["Ingress", "Egress"]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: helpdesk-db } } }]
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+# db : ne reçoit que de l'API et des jobs, n'appelle personne.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: db, namespace: helpdesk }
+spec:
+  podSelector: { matchLabels: { app: helpdesk-db } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: helpdesk-api } }
+        - podSelector: { matchLabels: { app: helpdesk-api-job } }
+      ports: [{ protocol: TCP, port: 5432 }]
