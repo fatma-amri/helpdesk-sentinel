@@ -1,19 +1,24 @@
-// Configuration de l'application.
+// Configuration lue UNIQUEMENT depuis l'environnement.
+// Aucun secret n'a de valeur par défaut : l'application refuse de démarrer s'il manque.
+
+function required(name: string): string {
+  const v = process.env[name]
+  if (!v) throw new Error(`Variable d'environnement manquante : ${name}`)
+  return v
+}
 
 const env = process.env.NODE_ENV ?? 'development'
 
-// FAILLE n°5 (v1) — Secret écrit en dur dans le code source.
-// Si JWT_SECRET n'est pas fourni, on retombe sur cette valeur, visible par quiconque lit le dépôt Git.
-const DEFAULT_JWT_SECRET = 'Zk8pQ2vR7mX4tL9wN3cB6hJ1sF5dG0aE'
-const DEFAULT_DATABASE_URL = 'postgres://helpdesk:Helpdesk2024!@db:5432/helpdesk'
+const jwtSecret = required('JWT_SECRET')
+if (jwtSecret.length < 32) throw new Error('JWT_SECRET doit faire au moins 32 caractères')
 
 export const config = {
   env,
   isProd: env === 'production',
   port: Number(process.env.PORT ?? 3000),
   metricsPort: Number(process.env.METRICS_PORT ?? 9464),
-  databaseUrl: process.env.DATABASE_URL || DEFAULT_DATABASE_URL,
-  jwtSecret: process.env.JWT_SECRET || DEFAULT_JWT_SECRET,
+  databaseUrl: required('DATABASE_URL'),
+  jwtSecret,
   // FAILLE n°6 (v1) — Jeton valable 30 jours.
   tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 30 * 24 * 3600),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
