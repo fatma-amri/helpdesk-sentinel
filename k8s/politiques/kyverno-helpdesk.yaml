@@ -1,0 +1,115 @@
+# Politiques Kyverno appliquées à l'espace de noms « helpdesk ».
+# Mode Enforce : toute ressource non conforme est REFUSÉE à la création
+# (Deployment, Job ou Pod : Kyverno applique automatiquement les règles aux contrôleurs).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-refuser-root
+  annotations:
+    policies.kyverno.io/title: Interdire les conteneurs root
+    policies.kyverno.io/description: Chaque pod doit déclarer runAsNonRoot=true.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: run-as-non-root
+      match:
+        any:
+          - resources: { kinds: ["Pod"], namespaces: ["helpdesk"] }
+      validate:
+        message: "Refusé : le pod doit tourner sans root (securityContext.runAsNonRoot: true)."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-interdire-privileges
+  annotations:
+    policies.kyverno.io/title: Interdire l'élévation de privilèges
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: pas-de-privilege
+      match:
+        any:
+          - resources: { kinds: ["Pod"], namespaces: ["helpdesk"] }
+      validate:
+        message: "Refusé : chaque conteneur doit avoir allowPrivilegeEscalation: false et ne pas être privilégié."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  allowPrivilegeEscalation: false
+                  =(privileged): false
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-fs-lecture-seule
+  annotations:
+    policies.kyverno.io/title: Système de fichiers en lecture seule
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: read-only-root-fs
+      match:
+        any:
+          - resources: { kinds: ["Pod"], namespaces: ["helpdesk"] }
+      validate:
+        message: "Refusé : chaque conteneur doit avoir readOnlyRootFilesystem: true."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  readOnlyRootFilesystem: true
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-exiger-limites
+  annotations:
+    policies.kyverno.io/title: Limites de ressources obligatoires
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: limites-cpu-memoire
+      match:
+        any:
+          - resources: { kinds: ["Pod"], namespaces: ["helpdesk"] }
+      validate:
+        message: "Refusé : chaque conteneur doit fixer des limites CPU et mémoire (protection contre le déni de service)."
+        pattern:
+          spec:
+            containers:
+              - resources:
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: helpdesk-images-autorisees
+  annotations:
+    policies.kyverno.io/title: Images autorisées uniquement
+    policies.kyverno.io/description: Seules les images construites et scannées par notre pipeline, et postgres:16-alpine, sont acceptées.
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: registre-autorise
+      match:
+        any:
+          - resources: { kinds: ["Pod"], namespaces: ["helpdesk"] }
+      validate:
+        message: "Refusé : image non autorisée. Seules helpdesk-sentinel/* et postgres:16-alpine sont permises."
+        pattern:
+          spec:
+            containers:
+              - image: "helpdesk-sentinel/* | postgres:16-alpine"

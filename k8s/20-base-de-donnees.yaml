@@ -1,0 +1,69 @@
+# PostgreSQL : non-root (uid 70 de l'image alpine), système de fichiers en lecture seule,
+# aucune capacité Linux, données sur un volume persistant.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: db-data, namespace: helpdesk }
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+  namespace: helpdesk
+  labels: { app: helpdesk-db }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: helpdesk-db } }
+  template:
+    metadata: { labels: { app: helpdesk-db } }
+    spec:
+      serviceAccountName: helpdesk-db
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: POSTGRES_DB, value: helpdesk }
+            - { name: POSTGRES_USER, value: helpdesk }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: helpdesk-secrets, key: POSTGRES_PASSWORD } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ name: postgres, containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "helpdesk", "-d", "helpdesk"] }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: db-data }
+        - { name: run, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: db, namespace: helpdesk }
+spec:
+  selector: { app: helpdesk-db }
+  ports: [{ name: postgres, port: 5432, targetPort: 5432 }]
