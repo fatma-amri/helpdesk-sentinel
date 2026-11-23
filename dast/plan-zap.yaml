@@ -1,0 +1,68 @@
+# Plan ZAP (Automation Framework) — DAST authentifié de HelpDesk Sentinel.
+# Lancé par lancer-zap.sh, qui ajoute à chaque requête le cookie de session d'un vrai compte client
+# et l'en-tête anti-CSRF (X-Requested-With: sentinel).
+env:
+  contexts:
+    - name: helpdesk
+      urls:
+        - "${CIBLE}"
+      includePaths:
+        - "${CIBLE}.*"
+      excludePaths:
+        # Ne jamais se déconnecter pendant le scan (on perdrait la session).
+        - "${CIBLE}/api/auth/logout.*"
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  # 1. Points d'entrée de l'API : une application React ne les expose pas au spider classique.
+  - type: requestor
+    requests:
+      - url: "${CIBLE}/api/auth/me"
+      - url: "${CIBLE}/api/tickets"
+      - url: "${CIBLE}/api/tickets?q=facture"
+      - url: "${CIBLE}/api/tickets/1048"
+      - url: "${CIBLE}/api/tickets/1050"
+      - url: "${CIBLE}/api/tickets/files?name=capture.png"
+      - url: "${CIBLE}/api/tickets/attachments/1"
+      - url: "${CIBLE}/api/admin/users"
+      - url: "${CIBLE}/api/health?q=test"
+      - url: "${CIBLE}/api/auth/login"
+        method: POST
+        headers:
+          - "Content-Type: application/json"
+        data: '{"email":"inconnu@exemple.tn","password":"faux"}'
+
+  # 2. Exploration de l'interface.
+  - type: spider
+    parameters:
+      context: helpdesk
+      maxDuration: 2
+
+  # 3. Analyse passive (en-têtes, cookies, fuites d'information).
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 3
+
+  # 4. Attaques actives (injection, traversée de répertoire, XSS…), limitées dans le temps :
+  #    la session dure 15 minutes.
+  - type: activeScan
+    parameters:
+      context: helpdesk
+      maxScanDurationInMins: 8
+      maxRuleDurationInMins: 2
+
+  # 5. Rapports.
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: "zap-${LABEL}.html"
+      reportTitle: "HelpDesk Sentinel — DAST authentifié (${LABEL})"
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: "zap-${LABEL}.json"
