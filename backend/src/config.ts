@@ -24,7 +24,8 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
   maxUploadBytes: 5 * 1024 * 1024,
-  screenshotHosts: [] as string[],
+  /** Domaines autorisés pour « importer une capture depuis une adresse » (anti-SSRF) */
+  screenshotHosts: (process.env.SCREENSHOT_ALLOWED_HOSTS ?? 'i.imgur.com,images.exemple.tn').split(',').map((h) => h.trim()),
   securityStatusFile: process.env.SECURITY_STATUS_FILE ?? './security/status.json',
   login: { maxAttempts: 5, lockMinutes: 15 },
   slaMinutes: { haute: 120, moyenne: 240, basse: 960 } as const,
