@@ -1,11 +1,18 @@
-# HelpDesk Sentinel — VERSION VULNÉRABLE (v1). À n'utiliser que sur votre machine de test.
-#   docker compose up -d --build
-#   docker compose run --rm seed
-#
+# HelpDesk Sentinel — environnement local complet.
 # Les secrets viennent du fichier .env (jamais commité) : cp .env.example .env, puis remplir.
-# FAILLE n°11 (v1) — Base et API exposées sur le réseau, conteneurs en root sans limites.
+#   docker compose up -d --build              → base + migration + API + interface (http://localhost:8080)
+#   docker compose --profile seed run --rm seed   → (re)charge les données de démo
 
 name: helpdesk-sentinel
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://helpdesk:${POSTGRES_PASSWORD:?à définir dans .env}@db:5432/helpdesk
+  JWT_SECRET: ${JWT_SECRET:?à définir dans .env}
+  TRUST_PROXY: "true"
+  # Local en HTTP uniquement. Passer à "true" dès que l'application est servie en HTTPS.
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  LOG_LEVEL: info
 
 services:
   db:
@@ -14,54 +21,83 @@ services:
       POSTGRES_DB: helpdesk
       POSTGRES_USER: helpdesk
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
-    ports:
-      - "5432:5432"
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U helpdesk -d helpdesk"]
       interval: 5s
       retries: 10
+    networks: [backend]
+    # Aucun port publié : la base n'est joignable que par l'API.
 
   migrate:
     build: ./backend
-    image: helpdesk-sentinel/api:v1
-    command: ["node", "dist/db/migrate.js"]
-    environment: &api-env
-      DATABASE_URL: postgres://helpdesk:${POSTGRES_PASSWORD:?à définir dans .env}@db:5432/helpdesk
-      JWT_SECRET: ${JWT_SECRET:?à définir dans .env}
+    image: helpdesk-sentinel/api:local
+    command: ["dist/db/migrate.js"]
+    environment: *api-env
     depends_on:
       db: { condition: service_healthy }
+    networks: [backend]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
 
   seed:
-    image: helpdesk-sentinel/api:v1
+    image: helpdesk-sentinel/api:local
     pull_policy: never
     profiles: [seed]
-    command: ["node", "dist/db/seed.js"]
+    command: ["dist/db/seed.js"]
     environment:
       <<: *api-env
       SEED_PASSWORD: ${SEED_PASSWORD:?à définir dans .env}
     depends_on:
       migrate: { condition: service_completed_successfully }
+    networks: [backend]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
 
   api:
-    image: helpdesk-sentinel/api:v1
+    image: helpdesk-sentinel/api:local
     pull_policy: never
-    environment:
-      <<: *api-env
-      NODE_ENV: development
-    ports:
-      - "3000:3000"
+    environment: *api-env
     depends_on:
       migrate: { condition: service_completed_successfully }
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 5
+    networks: [backend, frontend]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512M }
 
   web:
     build: ./frontend
-    image: helpdesk-sentinel/web:v1
+    image: helpdesk-sentinel/web:local
     ports:
       - "8080:8080"
     depends_on:
-      - api
+      api: { condition: service_healthy }
+    networks: [frontend]
+    read_only: true
+    tmpfs: ["/tmp", "/var/cache/nginx"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 128M }
 
 volumes:
   db-data:
+  uploads:
+
+networks:
+  backend:
+  frontend:
