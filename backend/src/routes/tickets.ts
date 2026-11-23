@@ -4,7 +4,7 @@ import { config } from '../config.js'
 import { requireRole, type AuthUser } from '../lib/auth.js'
 import { one, pool, query } from '../lib/db.js'
 import { badRequest, HttpError, notFound } from '../lib/errors.js'
-import { storedPath, storeUpload } from '../lib/files.js'
+import { checkScreenshotUrl, fetchScreenshot, storedPath, storeUpload } from '../lib/files.js'
 import { piiReveals } from '../lib/metrics.js'
 import { presentMessage, presentTicket, type MessageRow, type TicketRow } from '../lib/present.js'
 import { audit, detectMiddleware, recordSecurityEvent } from '../lib/security.js'
@@ -112,11 +112,13 @@ ticketsRouter.post('/', requireRole('client'), upload.single('file'), detectMidd
       throw err
     }
   } else if (input.screenshotUrl) {
-    // FAILLE n°12 (v1) — SSRF : le serveur va chercher N'IMPORTE QUELLE adresse donnée par le client
-    // (réseau interne, 169.254.169.254 des métadonnées cloud, http://db:5432…) et stocke la réponse.
-    const res = await fetch(input.screenshotUrl)
-    const buf = Buffer.from(await res.arrayBuffer())
-    file = await storeUpload(buf, input.screenshotUrl.split('/').pop() || 'capture.txt')
+    try {
+      const url = await checkScreenshotUrl(input.screenshotUrl)
+      file = await storeUpload(await fetchScreenshot(url), url.pathname.split('/').pop() || 'capture')
+    } catch (err) {
+      await recordSecurityEvent(req, 'ssrf', 'Bloqué', { userId: user.id })
+      throw err
+    }
   }
 
   const sla = config.slaMinutes[input.priority]
