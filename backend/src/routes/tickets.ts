@@ -1,11 +1,10 @@
 import { Router, type Request } from 'express'
-import path from 'node:path'
 import multer from 'multer'
 import { config } from '../config.js'
 import { requireRole, type AuthUser } from '../lib/auth.js'
 import { one, pool, query } from '../lib/db.js'
 import { badRequest, HttpError, notFound } from '../lib/errors.js'
-import { storeUpload } from '../lib/files.js'
+import { storedPath, storeUpload } from '../lib/files.js'
 import { piiReveals } from '../lib/metrics.js'
 import { presentMessage, presentTicket, type MessageRow, type TicketRow } from '../lib/present.js'
 import { audit, detectMiddleware, recordSecurityEvent } from '../lib/security.js'
@@ -92,14 +91,6 @@ ticketsRouter.get('/', async (req, res) => {
   )
   const msgs = await messagesFor(r.rows.map((t) => t.id), user)
   res.json(r.rows.map((t) => presentTicket(t, msgs.get(t.id) ?? [])))
-})
-
-// GET /api/tickets/files?name=capture.png
-// FAILLE n°8 (v1) — Path traversal : le nom de fichier vient de l'URL et est collé au dossier.
-// name=../../../etc/passwd (ou ../.env) sort du dossier des pièces jointes.
-ticketsRouter.get('/files', async (req, res) => {
-  const name = String(req.query.name ?? '')
-  res.sendFile(path.resolve(config.uploadDir, name))
 })
 
 ticketsRouter.get('/:id', async (req, res) => {
@@ -215,4 +206,17 @@ ticketsRouter.post('/:id/contact', requireRole('agent', 'admin'), async (req, re
   piiReveals.inc()
   await audit(req, req.user!, 'contact.reveal', `Ticket #HD-${t.id} · ${t.client_name}`)
   res.set('Cache-Control', 'no-store').json({ email: t.client_email, phone: t.client_phone ?? '—' })
+})
+
+// GET /api/tickets/attachments/:id → téléchargement (accès vérifié via le ticket)
+ticketsRouter.get('/attachments/:id', async (req, res) => {
+  const id = idParam.parse(req.params.id)
+  const f = await one<{ stored_name: string; original_name: string; mime: string; ticket_id: number }>(
+    `SELECT f.stored_name, f.original_name, f.mime, m.ticket_id FROM attachments f JOIN messages m ON m.id = f.message_id WHERE f.id = $1`,
+    [id],
+  )
+  if (!f) throw notFound()
+  await loadTicket(req, f.ticket_id)
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" })
+  res.download(storedPath(f.stored_name), f.original_name, { headers: { 'Content-Type': f.mime } })
 })
