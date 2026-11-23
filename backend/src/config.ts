@@ -23,8 +23,7 @@ export const config = {
   tokenTtl: Number(process.env.TOKEN_TTL_SECONDS ?? 15 * 60),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
   uploadDir: process.env.UPLOAD_DIR ?? './uploads',
-  // FAILLE n°7 (v1) — Limite de taille très haute.
-  maxUploadBytes: 50 * 1024 * 1024,
+  maxUploadBytes: 5 * 1024 * 1024,
   screenshotHosts: [] as string[],
   securityStatusFile: process.env.SECURITY_STATUS_FILE ?? './security/status.json',
   login: { maxAttempts: 5, lockMinutes: 15 },
