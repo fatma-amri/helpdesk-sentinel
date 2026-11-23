@@ -2,7 +2,7 @@
 #   docker compose up -d --build
 #   docker compose run --rm seed
 #
-# FAILLE n°5 (v1) — Mots de passe écrits en clair dans ce fichier.
+# Les secrets viennent du fichier .env (jamais commité) : cp .env.example .env, puis remplir.
 # FAILLE n°11 (v1) — Base et API exposées sur le réseau, conteneurs en root sans limites.
 
 name: helpdesk-sentinel
@@ -13,7 +13,7 @@ services:
     environment:
       POSTGRES_DB: helpdesk
       POSTGRES_USER: helpdesk
-      POSTGRES_PASSWORD: ***SECRET-REVOQUE***
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?à définir dans .env}
     ports:
       - "5432:5432"
     volumes:
@@ -27,6 +27,9 @@ services:
     build: ./backend
     image: helpdesk-sentinel/api:v1
     command: ["node", "dist/db/migrate.js"]
+    environment: &api-env
+      DATABASE_URL: postgres://helpdesk:${POSTGRES_PASSWORD:?à définir dans .env}@db:5432/helpdesk
+      JWT_SECRET: ${JWT_SECRET:?à définir dans .env}
     depends_on:
       db: { condition: service_healthy }
 
@@ -36,7 +39,8 @@ services:
     profiles: [seed]
     command: ["node", "dist/db/seed.js"]
     environment:
-      SEED_PASSWORD: Demo-Sentinel-2026!
+      <<: *api-env
+      SEED_PASSWORD: ${SEED_PASSWORD:?à définir dans .env}
     depends_on:
       migrate: { condition: service_completed_successfully }
 
@@ -44,6 +48,7 @@ services:
     image: helpdesk-sentinel/api:v1
     pull_policy: never
     environment:
+      <<: *api-env
       NODE_ENV: development
     ports:
       - "3000:3000"
