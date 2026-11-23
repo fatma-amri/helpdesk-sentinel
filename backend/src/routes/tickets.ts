@@ -114,13 +114,18 @@ ticketsRouter.post('/', requireRole('client'), upload.single('file'), detectMidd
 
   let file: Awaited<ReturnType<typeof storeUpload>> | null = null
   if (req.file) {
-    file = await storeUpload(req.file.buffer, req.file.originalname, req.file.mimetype)
+    try {
+      file = await storeUpload(req.file.buffer, req.file.originalname)
+    } catch (err) {
+      await recordSecurityEvent(req, 'upload_rejected', 'Refusé', { userId: user.id })
+      throw err
+    }
   } else if (input.screenshotUrl) {
     // FAILLE n°12 (v1) — SSRF : le serveur va chercher N'IMPORTE QUELLE adresse donnée par le client
     // (réseau interne, 169.254.169.254 des métadonnées cloud, http://db:5432…) et stocke la réponse.
     const res = await fetch(input.screenshotUrl)
     const buf = Buffer.from(await res.arrayBuffer())
-    file = await storeUpload(buf, input.screenshotUrl.split('/').pop() || 'capture.txt', res.headers.get('content-type') ?? 'application/octet-stream')
+    file = await storeUpload(buf, input.screenshotUrl.split('/').pop() || 'capture.txt')
   }
 
   const sla = config.slaMinutes[input.priority]
@@ -161,7 +166,14 @@ ticketsRouter.post('/:id/messages', upload.single('file'), detectMiddleware, asy
   if (!input.body && !req.file) throw badRequest('Message vide.')
 
   let file: Awaited<ReturnType<typeof storeUpload>> | null = null
-  if (req.file) file = await storeUpload(req.file.buffer, req.file.originalname, req.file.mimetype)
+  if (req.file) {
+    try {
+      file = await storeUpload(req.file.buffer, req.file.originalname)
+    } catch (err) {
+      await recordSecurityEvent(req, 'upload_rejected', 'Refusé', { userId: user.id })
+      throw err
+    }
+  }
 
   const m = await one<{ id: number }>(`INSERT INTO messages (ticket_id, author_id, body, internal) VALUES ($1, $2, $3, $4) RETURNING id`, [t.id, user.id, input.body, input.internal])
   if (file) {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { isIP } from 'node:net'
@@ -15,21 +16,21 @@ export function sniffMime(buf: Buffer): AllowedMime | null {
   return null
 }
 
+const ext: Record<AllowedMime, string> = { 'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg' }
+
 /** Nom d'origine nettoyé, seulement pour l'affichage (jamais utilisé comme chemin). */
 export function safeDisplayName(name: string) {
   return path.basename(name).replace(/[^\w.\- ()À-ÿ]/g, '_').slice(0, 100) || 'fichier'
 }
 
-/**
- * FAILLE n°7 (v1) — Upload non contrôlé : on fait confiance au type annoncé par le navigateur,
- * on garde le nom d'origine (shell.php, ../../x…) et on accepte jusqu'à 50 Mo.
- */
-export async function storeUpload(buf: Buffer, originalName: string, declaredMime = 'application/octet-stream') {
-  if (buf.length > config.maxUploadBytes) throw badRequest('Fichier trop lourd.')
+export async function storeUpload(buf: Buffer, originalName: string) {
+  if (buf.length > config.maxUploadBytes) throw badRequest('Fichier trop lourd : 5 Mo maximum.')
+  const mime = sniffMime(buf)
+  if (!mime) throw badRequest('Format refusé : PDF, PNG ou JPG uniquement.')
   await mkdir(config.uploadDir, { recursive: true })
-  const storedName = `${Date.now()}-${originalName}`
-  await writeFile(path.join(config.uploadDir, storedName), buf)
-  return { storedName, mime: declaredMime, size: buf.length, displayName: originalName }
+  const storedName = `${randomUUID()}${ext[mime]}`
+  await writeFile(path.join(config.uploadDir, storedName), buf, { mode: 0o640 })
+  return { storedName, mime, size: buf.length, displayName: safeDisplayName(originalName) }
 }
 
 /** Chemin absolu d'un fichier stocké ; le nom vient de la base, et on vérifie qu'il reste dans le dossier. */
