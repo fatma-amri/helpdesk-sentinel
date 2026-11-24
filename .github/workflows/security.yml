@@ -174,16 +174,76 @@ jobs:
           npm run lint
           npm run build
 
+  # 6. DAST authentifié : on DÉPLOIE la v2 (Docker Compose), puis OWASP ZAP l'attaque
+  #    connecté avec un vrai compte client. Bloquant si ZAP trouve une alerte High.
+  #    Ne tourne qu'après des images et des tests verts : on ne déploie que ce qui a passé.
+  dast:
+    name: DAST authentifié (ZAP)
+    runs-on: ubuntu-latest
+    needs: [images, tests]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secrets jetables, générés pour ce run (aucun lien avec ceux de la VM)
+        run: |
+          umask 077
+          # Mot de passe des comptes de démo : aléatoire, masqué dans les journaux,
+          # conforme à la règle (majuscule, minuscule, chiffre, caractère spécial, 12+).
+          SEED_PASSWORD="Ci-$(openssl rand -hex 10)-Zap9!"
+          echo "::add-mask::$SEED_PASSWORD"
+          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "SEED_PASSWORD=$SEED_PASSWORD"
+          } > .env
+      - name: Déployer la v2 (base, migration, API, interface)
+        run: docker compose up -d --build
+      - name: Attendre que l'application réponde
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/health; then echo; echo "Application prête."; exit 0; fi
+            sleep 3
+          done
+          echo "L'application ne répond pas après 3 minutes."
+          docker compose ps
+          exit 1
+      - name: Charger les comptes de démo
+        run: docker compose --profile seed run --rm seed
+      - name: Scan ZAP authentifié (compte client)
+        run: ZAP_PASSWORD="$SEED_PASSWORD" ./dast/lancer-zap.sh ci
+      - name: Politique de blocage (aucune alerte High)
+        run: |
+          rapport=dast/rapports/zap-ci.json
+          if [ ! -f "$rapport" ]; then echo "Pas de rapport ZAP : le scan n'a pas abouti."; exit 1; fi
+          high=$(jq '[.site[].alerts[] | select(.riskcode == "3")] | length' "$rapport")
+          medium=$(jq '[.site[].alerts[] | select(.riskcode == "2")] | length' "$rapport")
+          echo "Alertes High : $high · Medium : $medium"
+          jq -r '.site[].alerts[] | select(.riskcode == "3") | "HIGH : " + .name' "$rapport"
+          [ "$high" -eq 0 ]
+      - name: Journaux de l'application (en cas d'échec)
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rapport-zap
+          path: dast/rapports/zap-ci.*
+          if-no-files-found: ignore
+      - name: Arrêter et supprimer l'environnement
+        if: always()
+        run: docker compose down -v
+
   # Porte unique : à déclarer comme « required status check » sur la branche main
   porte-securite:
     name: Porte de sécurité
     runs-on: ubuntu-latest
-    needs: [secrets, sast, dependances-et-config, images, tests]
+    needs: [secrets, sast, dependances-et-config, images, tests, dast]
     if: always()
     steps:
       - name: Tous les contrôles doivent être verts
         run: |
-          echo "secrets=${{ needs.secrets.result }} sast=${{ needs.sast.result }} deps-config=${{ needs.dependances-et-config.result }} images=${{ needs.images.result }} tests=${{ needs.tests.result }}"
+          echo "secrets=${{ needs.secrets.result }} sast=${{ needs.sast.result }} deps-config=${{ needs.dependances-et-config.result }} images=${{ needs.images.result }} tests=${{ needs.tests.result }} dast=${{ needs.dast.result }}"
           [ "${{ needs.secrets.result }}" = success ] && [ "${{ needs.sast.result }}" = success ] && \
           [ "${{ needs.dependances-et-config.result }}" = success ] && [ "${{ needs.images.result }}" = success ] && \
-          [ "${{ needs.tests.result }}" = success ]
+          [ "${{ needs.tests.result }}" = success ] && [ "${{ needs.dast.result }}" = success ]
