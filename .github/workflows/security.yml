@@ -182,14 +182,16 @@ jobs:
     runs-on: ubuntu-latest
     needs: [images, tests]
     timeout-minutes: 30
-    env:
-      # Secret jetable, propre au CI (aucun lien avec celui de la VM)
-      SEED_PASSWORD: Ci-Only-Seed-2026!
     steps:
       - uses: actions/checkout@v4
-      - name: Secrets jetables pour ce run
+      - name: Secrets jetables, générés pour ce run (aucun lien avec ceux de la VM)
         run: |
           umask 077
+          # Mot de passe des comptes de démo : aléatoire, masqué dans les journaux,
+          # conforme à la règle (majuscule, minuscule, chiffre, caractère spécial, 12+).
+          SEED_PASSWORD="Ci-$(openssl rand -hex 10)-Zap9!"
+          echo "::add-mask::$SEED_PASSWORD"
+          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
           {
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
             echo "JWT_SECRET=$(openssl rand -hex 32)"
