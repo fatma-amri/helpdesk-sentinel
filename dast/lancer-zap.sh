@@ -17,7 +17,7 @@ COOKIE=$(curl -s -o /dev/null -c - \
   -H 'Content-Type: application/json' -H 'X-Requested-With: sentinel' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$MDP\"}" \
   "$CIBLE/api/auth/login" | awk '$6=="sentinel_session"{print $7}')
-if [ -z "$COOKIE" ]; then
+if [[ -z "$COOKIE" ]]; then
   echo "Connexion impossible : vérifiez que l'application tourne, l'e-mail et le mot de passe."
   exit 1
 fi
@@ -44,7 +44,7 @@ docker run --rm --network host \
   || echo "    (ZAP a terminé avec un code non nul : lisez le rapport.)"
 
 echo "3/3 Résumé des alertes ($LABEL) :"
-if [ -f "$DIR/rapports/zap-$LABEL.json" ]; then
+if [[ -f "$DIR/rapports/zap-$LABEL.json" ]]; then
   grep -o '"riskdesc": *"[^"]*"' "$DIR/rapports/zap-$LABEL.json" | sed 's/.*: *"//; s/"$//' | sort | uniq -c | sort -rn
   echo "Rapport complet : dast/rapports/zap-$LABEL.html"
 else
