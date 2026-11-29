@@ -106,7 +106,7 @@ Ensuite, sur GitHub :
   cat > .env <<EOF
   POSTGRES_PASSWORD=$(openssl rand -hex 24)
   JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
-  SEED_PASSWORD=Demo-Sentinel-2026!
+  SEED_PASSWORD=<nouveau mot de passe de démo>
   EOF
   chmod 600 .env
   ```

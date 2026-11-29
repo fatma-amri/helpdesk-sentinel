@@ -23,7 +23,7 @@ Le scan attaque l'application **en fonctionnement**, comme le ferait un attaquan
 
 ```bash
 cd ~/helpdesk-sentinel
-ZAP_PASSWORD='Demo-Sentinel-2026!' ./dast/lancer-zap.sh v2
+ZAP_PASSWORD="$SEED_PASSWORD" ./dast/lancer-zap.sh v2
 ```
 
 Le mot de passe est celui de `SEED_PASSWORD` dans votre `.env`.
@@ -37,7 +37,7 @@ cd ~/v1-scan
 docker compose -p helpdesk-v1 up -d --build
 docker compose -p helpdesk-v1 --profile seed run --rm seed
 cd ~/helpdesk-sentinel
-ZAP_PASSWORD='Demo-Sentinel-2026!' ./dast/lancer-zap.sh v1
+ZAP_PASSWORD="$SEED_PASSWORD" ./dast/lancer-zap.sh v1
 # remettre la v2
 cd ~/v1-scan && docker compose -p helpdesk-v1 down -v
 cd ~/helpdesk-sentinel && git worktree remove --force ~/v1-scan
