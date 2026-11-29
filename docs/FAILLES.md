@@ -35,7 +35,7 @@ Sur la VM, après `docker compose up -d --build` et `docker compose --profile se
 
 ```bash
 API=http://localhost:3000          # en v1, l'API est exposée directement (faille n°11)
-PW='Demo-Sentinel-2026!'
+PW="$SEED_PASSWORD"   # valeur de SEED_PASSWORD dans votre .env
 login() { curl -s -c "$2" -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$PW\"}" $API/api/auth/login >/dev/null; }
 login fatma.amri@exemple.tn fatma.txt      # cliente
 login a.chaabane@exemple.tn chaabane.txt   # autre client
